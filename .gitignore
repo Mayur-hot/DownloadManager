@@ -1,0 +1,9 @@
+build/
+build-*/
+temp/
+*.deb
+*.o
+.cache/
+*.rpm
+*.pkg.tar.zst
+*.tmp.*
