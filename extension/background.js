@@ -2,7 +2,9 @@ const HOST = "com.dmanager.host";
 const MEDIA_RE = /\.(mp4|m3u8|webm|mkv)(\?|$)/i;
 const IGNORE_RE = /(\.(ts|m4s|key)(\?|$))|(preview|thumb|sprite|teaser|ad_|ads\/|intro)/i;
 const VIDEO_PAGE_RE = /(youtube\.com\/watch|youtu\.be\/|vimeo\.com\/|dailymotion\.com\/video|twitch\.tv\/|xvideos\.com\/video|pornhub\.com\/view_video)/i;
-let tabMedia = {}, winId = null, lastPopupUrl = "";
+let tabMedia = {}, winId = null, lastPopupUrl = "", isAppRunning = false, autoPopup = true;
+chrome.storage.local.get({ auto_popup: true }, (d) => { autoPopup = d.auto_popup; });
+chrome.storage.onChanged.addListener((ch) => { if (ch.auto_popup) autoPopup = ch.auto_popup.newValue; });
 
 function updateIcon(connected) {
   try {
@@ -16,7 +18,10 @@ function updateIcon(connected) {
 }
 
 function pingHost() {
-  chrome.runtime.sendNativeMessage(HOST, { action: "ping" }, (res) => updateIcon(!chrome.runtime.lastError && res && res.app_running === true));
+  chrome.runtime.sendNativeMessage(HOST, { action: "ping" }, (res) => {
+    isAppRunning = Boolean(!chrome.runtime.lastError && res && res.app_running === true);
+    updateIcon(isAppRunning);
+  });
 }
 setInterval(pingHost, 5000);
 chrome.alarms.create("ping", { periodInMinutes: 0.5 });
@@ -36,7 +41,7 @@ async function getLiveCookies(url) {
 }
 
 function openXdmWindow(pageUrl, tabId) {
-  if (!pageUrl || !pageUrl.startsWith("http") || pageUrl === lastPopupUrl) return;
+  if (!isAppRunning || !autoPopup || !pageUrl || !pageUrl.startsWith("http") || pageUrl === lastPopupUrl) return;
   lastPopupUrl = pageUrl;
   const cap = tabMedia[tabId] || [];
   chrome.storage.local.set({ xdm_target: { url: pageUrl, m3u8_urls: cap.filter((x) => x.ext === "m3u8").map((x) => x.url), direct: cap.filter((x) => x.ext !== "m3u8") } }, () => {

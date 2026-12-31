@@ -1,3 +1,7 @@
+const chk = document.getElementById("autoPopChk");
+chrome.storage.local.get({ auto_popup: true }, (d) => { chk.checked = d.auto_popup; });
+chk.onchange = () => chrome.storage.local.set({ auto_popup: chk.checked });
+
 chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
   const tab = tabs[0];
   const status = document.getElementById("status");
@@ -21,7 +25,7 @@ chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     }
     if (res.app_running === false) {
       status.style.color = "#ffd166";
-      status.innerHTML = "<b>DManager is not running!</b><br>Start it first: <code>python3 ~/dmanager/app.py</code>";
+      status.innerHTML = "<b>DManager is not running!</b><br>Start it first: <code>dmanager</code>";
       return;
     }
     const items = res.list || [];

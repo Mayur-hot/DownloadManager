@@ -6,11 +6,6 @@ os.makedirs(RT_DIR, mode=0o700, exist_ok=True)
 SOCK_PATH = os.path.join(RT_DIR, "dmanager.sock")
 RELISTEN_FILE = os.path.join(RT_DIR, "dmanager_relisten.json")
 COOKIE_FILE = os.path.join(RT_DIR, "dmanager_cookies.txt")
-RT_DIR = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/dmanager-{os.getuid()}"
-os.makedirs(RT_DIR, mode=0o700, exist_ok=True)
-SOCK_PATH = os.path.join(RT_DIR, "dmanager.sock")
-RELISTEN_FILE = os.path.join(RT_DIR, "dmanager_relisten.json")
-COOKIE_FILE = os.path.join(RT_DIR, "dmanager_cookies.txt")
 JOBS_FILE = os.path.expanduser("~/.config/dmanager/jobs.json")
 SESS_FILE = os.path.expanduser("~/.config/dmanager/aria2.session")
 PROG_RE = re.compile(r"PROG:\s*([0-9.]+)%?\|(.*)")
@@ -29,23 +24,6 @@ class DownloadBackend:
         self._http = None
         self._rpc_lock = threading.Lock()
         self._clean_stale_jobs()
-
-    def _write_jobs(self, jobs):
-        os.makedirs(os.path.dirname(JOBS_FILE), exist_ok=True)
-        tmp = f"{JOBS_FILE}.tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(jobs, f)
-        os.replace(tmp, JOBS_FILE)
-
-    def clear_done(self):
-        self.rpc("aria2.purgeDownloadResult")
-        with self._job_lock:
-            if os.path.exists(JOBS_FILE):
-                try:
-                    jobs = json.load(open(JOBS_FILE, encoding="utf-8"))
-                    self._write_jobs({k: v for k, v in jobs.items() if v.get("status") in ("active", "paused", "waiting")})
-                except Exception:
-                    pass
 
     def _write_jobs(self, jobs):
         os.makedirs(os.path.dirname(JOBS_FILE), exist_ok=True)
@@ -289,26 +267,35 @@ class DownloadBackend:
 
     def pause_all(self):
         self.rpc("aria2.pauseAll")
-        jobs = json.load(open(JOBS_FILE)) if os.path.exists(JOBS_FILE) else {}
+        with self._job_lock:
+            try: jobs = json.load(open(JOBS_FILE, encoding="utf-8")) if os.path.exists(JOBS_FILE) else {}
+            except Exception: jobs = {}
         for gid, j in list(jobs.items()):
             if j.get("status") == "active": self.pause(gid)
 
     def resume_all(self):
         self.rpc("aria2.unpauseAll")
-        jobs = json.load(open(JOBS_FILE)) if os.path.exists(JOBS_FILE) else {}
+        with self._job_lock:
+            try: jobs = json.load(open(JOBS_FILE, encoding="utf-8")) if os.path.exists(JOBS_FILE) else {}
+            except Exception: jobs = {}
         for gid, j in list(jobs.items()):
             if j.get("status") == "paused": self.resume(gid)
 
     def pause(self, gid): return self._sig_yt(gid, signal.SIGSTOP, "paused") if str(gid).startswith("yt_") else self.rpc("aria2.pause", [gid])
     def resume(self, gid): return self._sig_yt(gid, signal.SIGCONT, "active") if str(gid).startswith("yt_") else self.rpc("aria2.unpause", [gid])
     def remove(self, gid):
-        if str(gid).startswith("yt_") and os.path.exists(JOBS_FILE):
-            jobs = json.load(open(JOBS_FILE))
-            if gid in jobs and jobs[gid].get("pid"):
-                try: os.killpg(os.getpgid(jobs[gid]["pid"]), signal.SIGKILL)
-                except Exception: pass
-            jobs.pop(gid, None)
-            self._write_jobs(jobs)
+        if str(gid).startswith("yt_"):
+            with self._job_lock:
+                if os.path.exists(JOBS_FILE):
+                    try:
+                        jobs = json.load(open(JOBS_FILE, encoding="utf-8"))
+                        if gid in jobs and jobs[gid].get("pid"):
+                            try: os.killpg(os.getpgid(jobs[gid]["pid"]), signal.SIGKILL)
+                            except Exception: pass
+                        jobs.pop(gid, None)
+                        self._write_jobs(jobs)
+                    except Exception: pass
+            return None
         return self.rpc("aria2.forceRemove", [gid])
 
     def update_options(self, max_conn, max_concurrent, speed_limit="0", dl_dir=None):
