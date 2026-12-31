@@ -1,6 +1,6 @@
 import json, os
 
-CFG_DIR = os.path.expanduser("~/.config/gtkdman")
+CFG_DIR = os.path.expanduser("~/.config/dmanager")
 CFG_PATH = os.path.join(CFG_DIR, "config.json")
 
 DEFAULTS = {

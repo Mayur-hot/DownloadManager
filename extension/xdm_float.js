@@ -8,7 +8,7 @@ function loadTarget() {
     list.innerHTML = "";
     chrome.runtime.sendMessage({ type: "probe_target", ...xdm_target }, (res) => {
       if (!res || res.error) { st.textContent = res?.error || "Disconnected"; return; }
-      if (!res.app_running) { st.textContent = "Start GTKDMan app first!"; return; }
+      if (!res.app_running) { st.textContent = "Start DManager app first!"; return; }
       const items = res.list || [];
       st.textContent = items.length ? "Select quality to download:" : "No playable streams found.";
       items.forEach((it) => {

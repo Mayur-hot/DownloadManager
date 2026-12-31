@@ -2,7 +2,7 @@
 import gi, json, os, socket, subprocess, sys, threading
 gi.require_version("Gtk", "4.0")
 from gi.repository import Gtk, GLib, Gdk, Gio
-from backend import DownloadBackend
+from backend import DownloadBackend, SOCK_PATH, RELISTEN_FILE
 from tray import TrayController
 from config_mgr import load_cfg, save_cfg, get_category
 
@@ -12,13 +12,13 @@ def fmt_speed(bps):
 
 class DManWindow(Gtk.ApplicationWindow):
     def __init__(self, app, db, cfg_data):
-        super().__init__(application=app, title="GTKDMan")
+        super().__init__(application=app, title="DManager")
         self.db, self.cfg_data, self.rows, self.paths, self._notified, self.cat, self.ftype, self._last_clip = db, cfg_data, {}, {}, set(), "All", "All Types", ""
         self.set_default_size(900, 480); self.tray = TrayController(self, db, app); self.connect("close-request", lambda *_: (self.tray._toggle() or True) if self.tray.ind else (self.db.stop_daemon() and False))
         root = Gtk.Box(orientation=Gtk.Orientation.VERTICAL, spacing=8, margin_top=10, margin_bottom=10, margin_start=10, margin_end=10); self.set_child(root)
 
         bar = Gtk.Box(spacing=6); root.append(bar)
-        for lbl, cb in [("Paste Clipboard", self.on_paste), ("Import .txt", self.on_file), ("Save Folder", self.on_folder), ("Pause All", lambda *_: self.db.pause_all()), ("Resume All", lambda *_: self.db.resume_all()), ("Clear Done", self.on_clear), ("Open Folder", lambda *_: os.system(f"xdg-open '{self.db.dl_dir}' &")), ("Update yt-dlp", self.on_update_yt)]:
+        for lbl, cb in [("Paste Clipboard", self.on_paste), ("Import .txt", self.on_file), ("Save Folder", self.on_folder), ("Pause All", lambda *_: self.db.pause_all()), ("Resume All", lambda *_: self.db.resume_all()), ("Clear Done", self.on_clear), ("Open Folder", lambda *_: subprocess.Popen(["xdg-open", self.db.dl_dir])), ("Update yt-dlp", self.on_update_yt), ("Quit App", lambda *_: self.tray.quit_app())]:
             b = Gtk.Button(label=lbl); b.connect("clicked", cb); bar.append(b)
         self.dir_lbl = Gtk.Label(label=self.db.dl_dir, hexpand=True, xalign=1); bar.append(self.dir_lbl)
 
@@ -50,7 +50,7 @@ class DManWindow(Gtk.ApplicationWindow):
 
         scroll = Gtk.ScrolledWindow(vexpand=True); self.listbox = Gtk.ListBox(); scroll.set_child(self.listbox); root.append(scroll)
         kc = Gtk.EventControllerKey(); self.add_controller(kc)
-        kc.connect("key-pressed", lambda _, k, _hw, s: bool((s & Gdk.ModifierType.CONTROL_MASK) and ((k in (Gdk.KEY_v, Gdk.KEY_V) and not self.on_paste(None)) or (k in (Gdk.KEY_o, Gdk.KEY_O) and not self.on_file(None)) or (k in (Gdk.KEY_l, Gdk.KEY_L) and not self.on_clear(None)))))
+        kc.connect("key-pressed", lambda _, k, _hw, s: bool((s & Gdk.ModifierType.CONTROL_MASK) and ((k in (Gdk.KEY_v, Gdk.KEY_V) and not self.on_paste(None)) or (k in (Gdk.KEY_o, Gdk.KEY_O) and not self.on_file(None)) or (k in (Gdk.KEY_l, Gdk.KEY_L) and not self.on_clear(None)) or (k in (Gdk.KEY_q, Gdk.KEY_Q) and not self.tray.quit_app()))))
         GLib.idle_add(self.refresh_list)
         GLib.idle_add(self.refresh_list); GLib.timeout_add(1000, self.refresh_list)
 
@@ -71,8 +71,7 @@ class DManWindow(Gtk.ApplicationWindow):
         threading.Thread(target=_u, daemon=True).start()
 
     def on_clear(self, _btn):
-        self.db.rpc("aria2.purgeDownloadResult"); jf = os.path.expanduser("~/.config/gtkdman/jobs.json")
-        if os.path.exists(jf): json.dump({k: v for k, v in json.load(open(jf)).items() if v.get("status") == "active"}, open(jf, "w"))
+        self.db.clear_done()
 
     def on_folder(self, _btn): Gtk.FileDialog().select_folder(self, None, lambda d, r: self._set_dir(d.select_folder_finish(r).get_path()))
     def _set_dir(self, path): self.db.dl_dir = path; self.dir_lbl.set_text(path); self.apply_cfg()
@@ -90,14 +89,14 @@ class DManWindow(Gtk.ApplicationWindow):
             try:
                 self._bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
                 node = Gio.DBusNodeInfo.new_for_xml('<node><interface name="com.canonical.Unity.LauncherEntry"><method name="Query"><arg type="s" direction="out"/><arg type="a{sv}" direction="out"/></method><signal name="Update"><arg type="s"/><arg type="a{sv}"/></signal></interface></node>')
-                for did in ("application://gtkdman.desktop", "application://com.gtkdman.app.desktop"):
+                for did in ("application://dmanager.desktop", "application://com.dmanager.app.desktop"):
                     obj_path = f"/com/canonical/unity/launcherentry/{hashlib.md5(did.encode()).hexdigest()}"
                     self._bus.register_object(obj_path, node.interfaces[0], lambda c, s, o, i, m, par, inv, d=did: inv.return_value(GLib.Variant("(sa{sv})", (d, getattr(self, "_uprops", {})))), None, None)
             except Exception:
                 self._bus = None
         if not self._bus: return
         self._uprops = {"progress": GLib.Variant("d", float(progress)), "progress-visible": GLib.Variant("b", active_cnt > 0), "count": GLib.Variant("x", int(active_cnt)), "count-visible": GLib.Variant("b", active_cnt > 0)}
-        for did in ("application://gtkdman.desktop", "application://com.gtkdman.app.desktop"):
+        for did in ("application://dmanager.desktop", "application://com.dmanager.app.desktop"):
             obj_path = f"/com/canonical/unity/launcherentry/{hashlib.md5(did.encode()).hexdigest()}"
             try: self._bus.emit_signal(None, obj_path, "com.canonical.Unity.LauncherEntry", "Update", GLib.Variant("(sa{sv})", (did, self._uprops)))
             except Exception: pass
@@ -164,21 +163,21 @@ class DManWindow(Gtk.ApplicationWindow):
         avg_p = (sum(run_fracs) / len(run_fracs)) if run_fracs else 0.0
         self.update_taskbar(cnts["Running"], avg_p)
         self.tray.update(cnts["Running"], int(avg_p * 100), fmt_speed(tot_bps))
-        self.set_title(f"GTKDMan — {cnts['Running']} running ({fmt_speed(tot_bps)})" if cnts["Running"] else "GTKDMan")
+        self.set_title(f"DManager — {cnts['Running']} running ({fmt_speed(tot_bps)})" if cnts["Running"] else "DManager")
         self.db.check_auto_shutdown(cnts["Running"])
         return True
 
 def listen_sock(db):
     import time
     recent = {}
-    sp = "/tmp/gtkdman.sock"
+    sp = SOCK_PATH
     if os.path.exists(sp): os.unlink(sp)
     s = socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM); s.bind(sp)
     while True:
         try:
             msg = json.loads(s.recv(65535).decode())
         except Exception: continue
-        if msg.get("relisten_only") or os.path.exists("/tmp/gtkdman_relisten.json"):
+        if msg.get("relisten_only") or os.path.exists(RELISTEN_FILE):
             if db.apply_relisten(msg["url"], msg.get("cookie_hdr", ""), msg.get("referer", ""), msg.get("cookie_txt", "")): continue
         key = (msg.get("url"), msg.get("filename"), msg.get("fmt_id"))
         if time.monotonic() - recent.get(key, 0) < 3.0: continue
@@ -190,10 +189,10 @@ def listen_sock(db):
         else: db.add_url(msg["url"], msg.get("filename"), msg.get("cookie_hdr", ""))
 
 CLI_URLS = [u for u in sys.argv[1:] if u.startswith(("http://", "https://"))]
-if CLI_URLS and os.path.exists("/tmp/gtkdman.sock"):
+if CLI_URLS and os.path.exists(SOCK_PATH):
     try:
         with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s:
-            for u in CLI_URLS: s.sendto(json.dumps({"url": u}).encode(), "/tmp/gtkdman.sock")
+            for u in CLI_URLS: s.sendto(json.dumps({"url": u}).encode(), SOCK_PATH)
         sys.exit(0)
     except Exception: pass
 
@@ -203,4 +202,4 @@ def on_activate(app):
     for u in CLI_URLS: db.add_url(u)
     CLI_URLS.clear()
 
-GLib.set_prgname("gtkdman"); app = Gtk.Application(application_id="com.gtkdman.app"); app.connect("activate", on_activate); app.run([])
+GLib.set_prgname("dmanager"); app = Gtk.Application(application_id="com.dmanager.app"); app.connect("activate", on_activate); app.run([])

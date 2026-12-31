@@ -21,7 +21,7 @@ chrome.tabs.query({ active: true, currentWindow: true }, (tabs) => {
     }
     if (res.app_running === false) {
       status.style.color = "#ffd166";
-      status.innerHTML = "<b>GTKDMan is not running!</b><br>Start it first: <code>python3 ~/gtkdman/app.py</code>";
+      status.innerHTML = "<b>DManager is not running!</b><br>Start it first: <code>python3 ~/dmanager/app.py</code>";
       return;
     }
     const items = res.list || [];

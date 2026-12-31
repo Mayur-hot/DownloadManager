@@ -1,8 +1,18 @@
 from config_mgr import get_category
 import http.client, json, os, re, signal, socket, subprocess, threading, time
 
-JOBS_FILE = os.path.expanduser("~/.config/gtkdman/jobs.json")
-SESS_FILE = os.path.expanduser("~/.config/gtkdman/aria2.session")
+RT_DIR = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/dmanager-{os.getuid()}"
+os.makedirs(RT_DIR, mode=0o700, exist_ok=True)
+SOCK_PATH = os.path.join(RT_DIR, "dmanager.sock")
+RELISTEN_FILE = os.path.join(RT_DIR, "dmanager_relisten.json")
+COOKIE_FILE = os.path.join(RT_DIR, "dmanager_cookies.txt")
+RT_DIR = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/dmanager-{os.getuid()}"
+os.makedirs(RT_DIR, mode=0o700, exist_ok=True)
+SOCK_PATH = os.path.join(RT_DIR, "dmanager.sock")
+RELISTEN_FILE = os.path.join(RT_DIR, "dmanager_relisten.json")
+COOKIE_FILE = os.path.join(RT_DIR, "dmanager_cookies.txt")
+JOBS_FILE = os.path.expanduser("~/.config/dmanager/jobs.json")
+SESS_FILE = os.path.expanduser("~/.config/dmanager/aria2.session")
 PROG_RE = re.compile(r"PROG:\s*([0-9.]+)%?\|(.*)")
 
 class DownloadBackend:
@@ -20,6 +30,40 @@ class DownloadBackend:
         self._rpc_lock = threading.Lock()
         self._clean_stale_jobs()
 
+    def _write_jobs(self, jobs):
+        os.makedirs(os.path.dirname(JOBS_FILE), exist_ok=True)
+        tmp = f"{JOBS_FILE}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(jobs, f)
+        os.replace(tmp, JOBS_FILE)
+
+    def clear_done(self):
+        self.rpc("aria2.purgeDownloadResult")
+        with self._job_lock:
+            if os.path.exists(JOBS_FILE):
+                try:
+                    jobs = json.load(open(JOBS_FILE, encoding="utf-8"))
+                    self._write_jobs({k: v for k, v in jobs.items() if v.get("status") in ("active", "paused", "waiting")})
+                except Exception:
+                    pass
+
+    def _write_jobs(self, jobs):
+        os.makedirs(os.path.dirname(JOBS_FILE), exist_ok=True)
+        tmp = f"{JOBS_FILE}.tmp"
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(jobs, f)
+        os.replace(tmp, JOBS_FILE)
+
+    def clear_done(self):
+        self.rpc("aria2.purgeDownloadResult")
+        with self._job_lock:
+            if os.path.exists(JOBS_FILE):
+                try:
+                    jobs = json.load(open(JOBS_FILE, encoding="utf-8"))
+                    self._write_jobs({k: v for k, v in jobs.items() if v.get("status") in ("active", "paused", "waiting")})
+                except Exception:
+                    pass
+
     def _clean_stale_jobs(self):
         if not os.path.exists(JOBS_FILE): return
         try:
@@ -27,7 +71,7 @@ class DownloadBackend:
             for v in jobs.values():
                 if v.get("status") in ("active", "paused"):
                     v["status"], v["spd"] = "paused", "paused"
-            json.dump(jobs, open(JOBS_FILE, "w"))
+            self._write_jobs(jobs)
         except Exception: pass
 
     def is_running(self):
@@ -55,13 +99,13 @@ class DownloadBackend:
 
     def notify(self, title, body):
         try:
-            subprocess.Popen(["notify-send", "-a", "GTKDMan", title, body])
+            subprocess.Popen(["notify-send", "-a", "DManager", title, body])
         except Exception:
             try:
                 from gi.repository import Gio, GLib
                 bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
                 bus.call_sync("org.freedesktop.Notifications", "/org/freedesktop/Notifications", "org.freedesktop.Notifications", "Notify",
-                    GLib.Variant("(susssasa{sv}i)", ("GTKDMan", 0, "folder-download", title, body, [], {}, 4000)), None, Gio.DBusCallFlags.NONE, 1000, None)
+                    GLib.Variant("(susssasa{sv}i)", ("DManager", 0, "folder-download", title, body, [], {}, 4000)), None, Gio.DBusCallFlags.NONE, 1000, None)
             except Exception: pass
 
     def _cat_dir(self, name):
@@ -70,16 +114,16 @@ class DownloadBackend:
         return sub
 
     def arm_relisten(self, gid):
-        with open("/tmp/gtkdman_relisten.json", "w") as f:
+        with open(RELISTEN_FILE, "w") as f:
             json.dump({"gid": gid}, f)
         self.notify("Relisten Armed", "Refresh or play the video in your browser to resume.")
 
     def apply_relisten(self, new_url, cookie_hdr="", referer="", cookie_txt=""):
-        if not os.path.exists("/tmp/gtkdman_relisten.json"):
+        if not os.path.exists(RELISTEN_FILE):
             return False
         try:
-            gid = json.load(open("/tmp/gtkdman_relisten.json")).get("gid")
-            os.unlink("/tmp/gtkdman_relisten.json")
+            gid = json.load(open(RELISTEN_FILE)).get("gid")
+            os.unlink(RELISTEN_FILE)
         except Exception:
             return False
         if not gid: return False
@@ -88,7 +132,7 @@ class DownloadBackend:
                 jobs = json.load(open(JOBS_FILE)) if os.path.exists(JOBS_FILE) else {}
                 name = os.path.basename(jobs.get(gid, {}).get("files", [{}])[0].get("path", "video.mp4"))
                 jobs.pop(gid, None)
-                json.dump(jobs, open(JOBS_FILE, "w"))
+                self._write_jobs(jobs)
             if ".m3u8" in new_url: self.add_ffmpeg_hls(new_url, name, referer, cookie_hdr)
             else: self.add_url(new_url, name, cookie_hdr)
             return True
@@ -139,7 +183,7 @@ class DownloadBackend:
             except Exception: jobs = {}
             old = jobs.get(jid, {})
             jobs[jid] = {"gid": jid, "status": status, "pct": pct, "spd": spd, "pid": pid or old.get("pid"), "files": [{"path": os.path.join(self._cat_dir(name), name)}], "ytdlp": True, "meta": meta or old.get("meta", {})}
-            json.dump(jobs, open(JOBS_FILE, "w"))
+            self._write_jobs(jobs)
         if status == "complete" and old.get("status") != "complete":
             self.notify("Download Complete", name)
 
@@ -155,7 +199,7 @@ class DownloadBackend:
             with self._job_lock:
                 jobs = json.load(open(JOBS_FILE)) if os.path.exists(JOBS_FILE) else {}
                 jobs.pop(gid, None)
-                json.dump(jobs, open(JOBS_FILE, "w"))
+                self._write_jobs(jobs)
             if m.get("engine") == "ffmpeg": return self.add_ffmpeg_hls(m["url"], m["name"], m.get("referer", ""), force=True)
             return self.add_ytdlp_merge(m["url"], m.get("fmt_id", "best"), m["name"], m.get("is_mp3", False), force=True)
         info = self.rpc("aria2.tellStatus", [gid, ["files", "dir"]])
@@ -195,9 +239,9 @@ class DownloadBackend:
         def _run():
             yt_bin = "/usr/local/bin/yt-dlp" if os.path.exists("/usr/local/bin/yt-dlp") else "yt-dlp"
             if cookie_txt:
-                with open("/tmp/gtkdman_cookies.txt", "w") as cf: cf.write(cookie_txt)
-                os.chmod("/tmp/gtkdman_cookies.txt", 0o600)
-            ck = ["--cookies", "/tmp/gtkdman_cookies.txt"] if os.path.exists("/tmp/gtkdman_cookies.txt") else []
+                with open(COOKIE_FILE, "w") as cf: cf.write(cookie_txt)
+                os.chmod(COOKIE_FILE, 0o600)
+            ck = ["--cookies", COOKIE_FILE] if os.path.exists(COOKIE_FILE) else []
             lim = [*ck, "--limit-rate", self.speed_limit] if self.speed_limit not in ("0", "", None) else ck
             tpl = "download:%(progress._percent_str)s|%(progress._speed_str)s"
             cmd = [yt_bin, "--newline", "--progress-template", tpl, *lim, "-x", "--audio-format", "mp3", "-o", out_path, page_url] if is_mp3 else [yt_bin, "--newline", "--progress-template", tpl, *lim, "-f", f"{format_id}+bestaudio/best", "--merge-output-format", "mp4", "-N", str(self.max_conn), "-o", out_path, page_url]
@@ -236,7 +280,7 @@ class DownloadBackend:
                 if not pid: raise ProcessLookupError()
                 os.killpg(os.getpgid(pid), sig)
                 jobs[gid]["status"] = new_status
-                json.dump(jobs, open(JOBS_FILE, "w"))
+                self._write_jobs(jobs)
                 return
             except Exception:
                 pass
@@ -264,7 +308,7 @@ class DownloadBackend:
                 try: os.killpg(os.getpgid(jobs[gid]["pid"]), signal.SIGKILL)
                 except Exception: pass
             jobs.pop(gid, None)
-            json.dump(jobs, open(JOBS_FILE, "w"))
+            self._write_jobs(jobs)
         return self.rpc("aria2.forceRemove", [gid])
 
     def update_options(self, max_conn, max_concurrent, speed_limit="0", dl_dir=None):
@@ -282,7 +326,7 @@ class DownloadBackend:
         return yt_jobs + aria_items
 
     def set_prevent_sleep(self, enable):
-        if enable and not self.inhibit_proc: self.inhibit_proc = subprocess.Popen(["systemd-inhibit", "--what=idle:sleep", "--who=GTKDMan", "--why=Downloading", "sleep", "infinity"])
+        if enable and not self.inhibit_proc: self.inhibit_proc = subprocess.Popen(["systemd-inhibit", "--what=idle:sleep", "--who=DManager", "--why=Downloading", "sleep", "infinity"])
         elif not enable and self.inhibit_proc: self.inhibit_proc.terminate(); self.inhibit_proc = None
 
     def check_auto_shutdown(self, active_count):
@@ -306,12 +350,12 @@ class DownloadBackend:
                             if v.get("pid"):
                                 try: os.killpg(os.getpgid(v["pid"]), signal.SIGKILL)
                                 except Exception: pass
-                    json.dump(jobs, open(JOBS_FILE, "w"))
+                    self._write_jobs(jobs)
                 except Exception: pass
         self.rpc("aria2.shutdown")
         if self.proc:
             try: self.proc.wait(timeout=2)
             except Exception: self.proc.kill()
-        if os.path.exists("/tmp/gtkdman.sock"):
-            try: os.unlink("/tmp/gtkdman.sock")
+        if os.path.exists(SOCK_PATH):
+            try: os.unlink(SOCK_PATH)
             except Exception: pass

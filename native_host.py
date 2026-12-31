@@ -1,8 +1,11 @@
 #!/usr/bin/env python3
 import json, os, re, socket, struct, subprocess, sys, time, urllib.parse, urllib.request
 
-LOG = "/tmp/gtkdman_host.log"
-COOKIE_FILE = "/tmp/gtkdman_cookies.txt"
+RT_DIR = os.environ.get("XDG_RUNTIME_DIR") or f"/tmp/dmanager-{os.getuid()}"
+os.makedirs(RT_DIR, mode=0o700, exist_ok=True)
+LOG = os.path.join(RT_DIR, "dmanager_host.log")
+COOKIE_FILE = os.path.join(RT_DIR, "dmanager_cookies.txt")
+SOCK_PATH = os.path.join(RT_DIR, "dmanager.sock")
 
 def log(msg):
     mode = "w" if os.path.exists(LOG) and os.path.getsize(LOG) > 65536 else "a"
@@ -73,7 +76,7 @@ def main():
                 unique.append({"label": "🎵 Audio Only [mp3]", "url": msg["url"], "fmt_id": "bestaudio/best", "engine": "ytdlp", "mp3": True, "filename": f"audio_{int(time.time())}.mp3"})
             send_msg({"app_running": True, "formats": unique[:10]})
         elif act == "download":
-            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s: s.sendto(json.dumps(msg).encode(), "/tmp/gtkdman.sock")
+            with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as s: s.sendto(json.dumps(msg).encode(), SOCK_PATH)
             send_msg({"app_running": True, "status": "started"})
 
 if __name__ == "__main__":

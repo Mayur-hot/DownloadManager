@@ -1,16 +1,18 @@
-const HOST = "com.gtkdman.host";
+const HOST = "com.dmanager.host";
 const MEDIA_RE = /\.(mp4|m3u8|webm|mkv)(\?|$)/i;
 const IGNORE_RE = /(\.(ts|m4s|key)(\?|$))|(preview|thumb|sprite|teaser|ad_|ads\/|intro)/i;
 const VIDEO_PAGE_RE = /(youtube\.com\/watch|youtu\.be\/|vimeo\.com\/|dailymotion\.com\/video|twitch\.tv\/|xvideos\.com\/video|pornhub\.com\/view_video)/i;
 let tabMedia = {}, winId = null, lastPopupUrl = "";
 
 function updateIcon(connected) {
-  const c = new OffscreenCanvas(32, 32), ctx = c.getContext("2d");
-  ctx.fillStyle = connected ? "#2ecc71" : "#e74c3c";
-  ctx.beginPath(); ctx.arc(16, 16, 14, 0, Math.PI * 2); ctx.fill();
-  ctx.fillStyle = "#fff"; ctx.font = "bold 18px sans-serif";
-  ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("↓", 16, 17);
-  chrome.action.setIcon({ imageData: { 32: ctx.getImageData(0, 0, 32, 32) } });
+  try {
+    const c = new OffscreenCanvas(32, 32), ctx = c.getContext("2d");
+    ctx.fillStyle = connected ? "#2ecc71" : "#e74c3c";
+    ctx.beginPath(); ctx.arc(16, 16, 14, 0, Math.PI * 2); ctx.fill();
+    ctx.fillStyle = "#fff"; ctx.font = "bold 18px sans-serif";
+    ctx.textAlign = "center"; ctx.textBaseline = "middle"; ctx.fillText("↓", 16, 17);
+    chrome.action.setIcon({ imageData: { 32: ctx.getImageData(0, 0, 32, 32) } });
+  } catch (e) {}
 }
 
 function pingHost() {

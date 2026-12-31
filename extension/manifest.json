@@ -1,6 +1,6 @@
 {
   "manifest_version": 3,
-  "name": "GTKDMan Video Grabber",
+  "name": "DManager Video Grabber",
   "version": "1.0",
   "permissions": [
     "tabs",
@@ -21,7 +21,7 @@
   },
   "browser_specific_settings": {
     "gecko": {
-      "id": "gtkdman@local.dev"
+      "id": "dmanager@local.dev"
     }
   },
   "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEA0WE1xQjZ8We5cU5b4NJ6W5Gmc024j7oELsC2fUwufzJGgGRRrhzyJRFmhhvMyDqOWo3pIFWPcpaG57PKrTN7ExcL+6hsTl4uAPsg8G32KrLvpoM92MZFHu4twBKw/c3d78HaJ8fXRMEMY2GN7B3h2l03NcJmHjWNKphIT6rb41gXWs9dDx/Yca1voF6KmH1RcFnuUcIPQDSbaenBBa6l7ZPI6wqdjrVltiB5Z6h4pASA2TG2bCLazpSlxpIrXFbx8zXQf3LBvrzt9eMtpWqVj7fPiPmFNZDE9ydk55RrG1JB4rg0sri8C0WYOQSMsaODj3kmQlAT42hmEbuOAUHhAQIDAQAB"

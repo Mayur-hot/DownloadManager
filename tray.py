@@ -11,10 +11,10 @@ for ver in ("AyatanaAppIndicator3", "AppIndicator3"):
 gi.require_version("Gtk", "3.0")
 from gi.repository import Gtk, GLib
 if not AppInd: sys.exit(1)
-ind = AppInd.Indicator.new("gtkdman-tray", "folder-download", AppInd.IndicatorCategory.APPLICATION_STATUS)
+ind = AppInd.Indicator.new("dmanager-tray", "folder-download", AppInd.IndicatorCategory.APPLICATION_STATUS)
 ind.set_status(AppInd.IndicatorStatus.ACTIVE)
 menu = Gtk.Menu()
-for lbl, cmd in [("Show / Hide GTKDMan", "toggle"), ("Pause All", "pause"), ("Resume All", "resume"), ("Quit (Pause & Exit)", "quit")]:
+for lbl, cmd in [("Show / Hide DManager", "toggle"), ("Pause All", "pause"), ("Resume All", "resume"), ("Quit (Pause & Exit)", "quit")]:
     it = Gtk.MenuItem(label=lbl); it.connect("activate", lambda _, c=cmd: print(c, flush=True)); menu.append(it)
 menu.show_all(); ind.set_menu(menu)
 def _rd():
